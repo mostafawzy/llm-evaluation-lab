@@ -25,3 +25,35 @@ Ran Qwen3-1.7B via Ollama 0.40.21 on a cloud CPU on 9 December 2026. Both varian
 Strict passes were 0/3 for the basic prompt and 1/3 for the structured prompt. The variants generated 333 and 50 output tokens respectively. The first basic response included about 6.85 seconds of model loading and reached the generation limit. This run is too small for a general latency or quality claim.
 
 For the next dataset revision, pair the ambiguous sync case with evidence about `uv sync` itself and keep the distinction between lockfile and environment changes in the rubric.
+
+## Support QA baseline
+
+A live Qwen3-1.7B run via Ollama on cloud CPU completed all 30 development cases.
+The full fictional handbook was included in the fixed prompt for every case.
+
+| Measure | Result |
+| --- | ---: |
+| Strict answer passes | 17/20 |
+| Correct abstentions | 7/10 |
+| Median wall-clock latency | 562 ms |
+| Input tokens | 10,230 |
+| Output tokens | 603 |
+| Responses cut off at generation limit | 0 |
+
+Manual review required each answer to preserve material conditions and avoid
+contradictions. An abstention passed if the response indicated that the
+requested fact was missing, including the two awkward responses in cases 22
+and 27.
+
+- **04** read the 48-hour waiting period as a reporting deadline.
+- **06** gave the number of days but omitted that they are calendar days
+  counted from delivery.
+- **15** led with “Yes” even though it correctly cited the original end date.
+- **26** confused warranty length with maximum repair time.
+- **28** stated the days the desk opens and left the unsupported opening time
+  unaddressed.
+- **29** used evidence about business accounts to assert eligibility for a personal account.
+
+These scores describe one model run on fictional development data. The
+latency includes Ollama request overhead and may reflect reuse of the repeated
+handbook prefix. Reserve a fresh test set for the final comparison.

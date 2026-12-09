@@ -55,3 +55,24 @@ python -m backend.app.prompt_benchmark
 ```
 
 The CLI evaluates both prompts on the same three version-pinned [uv cases](data/README.md) and saves six responses to `runs/uv_prompt_comparison.json`. Use `--output runs/second_run.json` for another run. Each pair includes the reference answer and evidence for manual review, together with wall-clock latency, Ollama token counts, and generation settings. Use the [review rubric](docs/prompt-review.md) to score answer correctness, clarification, and abstention. The dashboard smoke test still uses fixed responses.
+
+## Run the support QA baseline
+
+With Ollama running and `qwen3:1.7b` installed, run from the project root:
+
+```sh
+python -m backend.app.prompt_baseline
+```
+
+This sends the same full support handbook and fixed instruction with each of
+the 30 development questions. The model receives the handbook and question.
+The reference answer, evidence excerpt and expected behavior are used for review.
+The JSON report in `runs/support_prompt_baseline.json` includes dataset and
+corpus hashes, answers, latency, token counts and a run summary. Use a fresh
+`--output` path for repeats.
+
+The fictional handbook covers delivery, returns, warranty and billing. Review
+answers against the labeled evidence and use the whole handbook to judge
+abstentions. Use this development run to check the evaluation workflow. For a
+paired RAG comparison, keep the model, prompt and questions fixed and replace
+the full handbook in the model input with retrieved passages.
