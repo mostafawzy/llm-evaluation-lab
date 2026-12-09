@@ -1,78 +1,92 @@
 # LLM Evaluation Lab
 
-FastAPI runs experiments and exposes the results. React, TypeScript and Vite provide the workbench. The smoke route uses deterministic fixtures so the integration can run without an API key or GPU.
+LLM Evaluation Lab tests how changes to an LLM system affect answer quality,
+abstention, latency, and token usage. The current experiments establish prompt
+baselines for future comparisons with retrieval-augmented generation (RAG) and
+parameter-efficient fine-tuning (PEFT).
 
-```text
-llm-evaluation-lab/
-├── backend/
-│   ├── app/
-│   │   ├── main.py           FastAPI routes
-│   │   └── benchmark.py      Dataset loading, scoring and CLI
-│   └── requirements.txt
-├── data/
-│   └── smoke.jsonl           Three synthetic integration cases
-└── frontend/
-    ├── src/
-    │   ├── api.ts            Typed API client
-    │   ├── main.tsx          Workbench
-    │   └── style.css
-    ├── package.json
-    └── vite.config.ts
+## Current experiments
+
+| Experiment | What it measures | Dataset |
+| --- | --- | --- |
+| Support QA baseline | Answer correctness, abstention, latency, and token usage with a fixed prompt and the full handbook | [30 fictional support questions](data/support/dev.jsonl) |
+| uv prompt comparison | How two prompts handle answering, clarification, and abstention with the same supplied evidence | [3 version-pinned uv cases](data/README.md) |
+| Dashboard smoke test | Whether the React workbench and FastAPI API work together using deterministic responses | [3 integration fixtures](data/smoke.jsonl) |
+
+The first support QA run with Qwen3-1.7B scored **17/20** on answerable questions
+and **7/10** on abstention cases. Median wall-clock latency was **562 ms** on
+cloud CPU. Quality scores come from manual review of one development run.
+[Review rubric and run notes](docs/prompt-review.md)
+
+## Run the model experiments
+
+Use Python 3.10+ and start Ollama. From the project root, pull the model and run
+either experiment.
+
+```sh
+ollama pull qwen3:1.7b
+python -m backend.app.prompt_baseline
+python -m backend.app.prompt_benchmark
 ```
 
-## Run locally
+The support baseline passes the [full handbook](data/support/policies.txt)
+and one question at a time to the model. The uv experiment passes selected
+evidence and compares two prompts across the same questions. Reports record
+model responses, references for review, latency, token counts, and generation
+settings.
 
-Use Python 3.10+ and Node 22.12+ (or Node 24). In the project root:
+| Command | Default report |
+| --- | --- |
+| `prompt_baseline` | `runs/support_prompt_baseline.json` |
+| `prompt_benchmark` | `runs/uv_prompt_comparison.json` |
+
+Use `--help` to see the experiment options and `--output` with a fresh path for
+repeat runs.
+
+## Run the dashboard
+
+Use Python 3.10+ and Node 22.12+ or Node 24. From the project root:
 
 ```sh
 python -m venv .venv
 ```
 
-Activate with `source .venv/bin/activate` in Bash or `.venv\Scripts\Activate.ps1` in PowerShell. Start the API:
+Activate the environment with `source .venv/bin/activate` in Bash or
+`.venv\Scripts\Activate.ps1` in PowerShell. Install the API dependencies and start
+FastAPI.
 
 ```sh
 python -m pip install -r backend/requirements.txt
 python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
-In a second terminal from the project root:
+In a second terminal, start the React and TypeScript workbench.
 
 ```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173 and select **Run smoke test**. API docs are at http://127.0.0.1:8000/docs. The CLI is also available from the root via `python -m backend.app.benchmark`.
+Open [the workbench](http://localhost:5173) and select **Run smoke test**.
+The smoke test uses fixed responses and runs without Ollama or an API key.
+The OpenAPI documentation is available at [localhost:8000/docs](http://127.0.0.1:8000/docs).
+To run the smoke test from the project root using the CLI, use
+`python -m backend.app.benchmark`.
 
-## Compare two prompts with Ollama
+## Repository layout
 
-Start Ollama and run these commands from the project root:
+| Path | Contents |
+| --- | --- |
+| `backend/app/` | FastAPI routes, smoke benchmark, and Ollama experiment runners |
+| `frontend/` | React, TypeScript, and Vite workbench |
+| `data/` | Supporting documents and labeled evaluation cases |
+| `docs/` | Review rubric and experiment results |
 
-```sh
-ollama pull qwen3:1.7b
-python -m backend.app.prompt_benchmark
-```
+## Next experiment
 
-The CLI evaluates both prompts on the same three version-pinned [uv cases](data/README.md) and saves six responses to `runs/uv_prompt_comparison.json`. Use `--output runs/second_run.json` for another run. Each pair includes the reference answer and evidence for manual review, together with wall-clock latency, Ollama token counts, and generation settings. Use the [review rubric](docs/prompt-review.md) to score answer correctness, clarification, and abstention. The dashboard smoke test still uses fixed responses.
-
-## Run the support QA baseline
-
-With Ollama running and `qwen3:1.7b` installed, run from the project root:
-
-```sh
-python -m backend.app.prompt_baseline
-```
-
-This sends the same full support handbook and fixed instruction with each of
-the 30 development questions. The model receives the handbook and question.
-The reference answer, evidence excerpt and expected behavior are used for review.
-The JSON report in `runs/support_prompt_baseline.json` includes dataset and
-corpus hashes, answers, latency, token counts and a run summary. Use a fresh
-`--output` path for repeats.
-
-The fictional handbook covers delivery, returns, warranty and billing. Review
-answers against the labeled evidence and use the whole handbook to judge
-abstentions. Use this development run to check the evaluation workflow. For a
-paired RAG comparison, keep the model, prompt and questions fixed and replace
-the full handbook in the model input with retrieved passages.
+Compare full-context prompting with RAG using the same model, instruction,
+and questions. Change the context supplied to the model from the full
+handbook to retrieved passages. Track retrieval quality alongside answer
+correctness, abstention, latency, and token usage. Reserve a separate test
+set for the final comparison.
