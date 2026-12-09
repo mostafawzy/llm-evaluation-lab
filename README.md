@@ -45,6 +45,13 @@ npm run dev
 
 Open http://localhost:5173 and select **Run smoke test**. API docs are at http://127.0.0.1:8000/docs. The CLI is also available from the root via `python -m backend.app.benchmark`.
 
-## Extend the benchmark
+## Compare two prompts with Ollama
 
-Add predictor implementations for prompt-only and RAG before introducing a LoRA model adapter. Extend the JSONL schema with split, evidence, expected behavior and slice labels. Add run persistence when comparing configurations across sessions. The current exact-match score and timings describe the fixture only.
+Start Ollama and run these commands from the project root:
+
+```sh
+ollama pull qwen3:1.7b
+python -m backend.app.prompt_benchmark
+```
+
+The CLI evaluates both prompts on the same three version-pinned [uv cases](data/README.md) and saves six responses to `runs/uv_prompt_comparison.json`. Use `--output runs/second_run.json` for another run. Each pair includes the reference answer and evidence for manual review, together with wall-clock latency, Ollama token counts, and generation settings. Review answer correctness, clarification, and abstention manually. The dashboard smoke test still uses fixed responses.
