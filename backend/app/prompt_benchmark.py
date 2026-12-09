@@ -93,6 +93,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=Path("runs/uv_prompt_comparison.json"))
     args = parser.parse_args()
     try:
+        if args.output.exists() or args.output.is_symlink():
+            raise FileExistsError(f"{args.output} already exists. Choose a new --output path.")
         report = compare(args.dataset, args.endpoint, args.model)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as file:

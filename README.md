@@ -54,4 +54,4 @@ ollama pull qwen3:1.7b
 python -m backend.app.prompt_benchmark
 ```
 
-The CLI evaluates both prompts on the same three version-pinned [uv cases](data/README.md) and saves six responses to `runs/uv_prompt_comparison.json`. Use `--output runs/second_run.json` for another run. Each pair includes the reference answer and evidence for manual review, together with wall-clock latency, Ollama token counts, and generation settings. Review answer correctness, clarification, and abstention manually. The dashboard smoke test still uses fixed responses.
+The CLI evaluates both prompts on the same three version-pinned [uv cases](data/README.md) and saves six responses to `runs/uv_prompt_comparison.json`. Use `--output runs/second_run.json` for another run. Each pair includes the reference answer and evidence for manual review, together with wall-clock latency, Ollama token counts, and generation settings. Use the [review rubric](docs/prompt-review.md) to score answer correctness, clarification, and abstention. The dashboard smoke test still uses fixed responses.
