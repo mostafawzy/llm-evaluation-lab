@@ -1,0 +1,20 @@
+# Fixed-prompt, full-context support QA baseline (the full handbook goes in every prompt).
+name: support-baseline
+description: Qwen3-1.7B with the full fictional support handbook as context.
+dataset: ../data/support/dev.jsonl
+context:
+  strategy: corpus
+  path: ../data/support/policies.txt
+provider:
+  kind: ollama
+  model: qwen3:1.7b
+  base_url: http://127.0.0.1:11434
+  think: false
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]

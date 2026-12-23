@@ -1,0 +1,18 @@
+# Paired comparison of two prompts on the same version-pinned uv evidence.
+name: uv-prompt-comparison
+description: Basic vs structured instruction on answer, clarify, and abstain cases.
+dataset: ../data/uv_dev.jsonl
+context: {strategy: case_evidence}
+provider:
+  kind: ollama
+  model: qwen3:1.7b
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  basic: Answer the question using the supplied documentation.
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]
+alternate_order: true

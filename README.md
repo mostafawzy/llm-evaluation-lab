@@ -1,66 +1,76 @@
 # LLM Evaluation Lab
 
+[![CI](https://github.com/mostafawzy/llm-evaluation-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/mostafawzy/llm-evaluation-lab/actions/workflows/ci.yml)
+
 LLM Evaluation Lab tests how changes to an LLM system affect answer quality,
-abstention, latency, and token usage. The current experiments establish prompt
-baselines for future comparisons with retrieval-augmented generation (RAG) and
-parameter-efficient fine-tuning (PEFT).
+abstention, latency, and token usage. Experiments are defined in YAML, run
+against local Ollama models or any OpenAI-compatible API, scored with
+deterministic graders and small-sample statistics (Wilson 95% confidence
+intervals and exact McNemar paired tests), stored in SQLite, and browsed in a
+React workbench.
 
 ## Current experiments
 
-| Experiment | What it measures | Dataset |
-| --- | --- | --- |
-| Support QA baseline | Answer correctness, abstention, latency, and token usage with a fixed prompt and the full handbook | [30 fictional support questions](data/support/dev.jsonl) |
-| uv prompt comparison | How two prompts handle answering, clarification, and abstention with the same supplied evidence | [3 version-pinned uv cases](data/README.md) |
-| Dashboard smoke test | Whether the React workbench and FastAPI API work together using deterministic responses | [3 integration fixtures](data/smoke.jsonl) |
+| Experiment | Config | What it measures | Dataset |
+| --- | --- | --- | --- |
+| Support QA baseline | [`experiments/support_baseline.yaml`](experiments/support_baseline.yaml) | Answer correctness, abstention, latency, and token usage with a fixed prompt and the full handbook | [30 fictional support questions](data/support/dev.jsonl) |
+| Support QA (OpenAI-compatible) | [`experiments/support_baseline_openai.yaml`](experiments/support_baseline_openai.yaml) | Same support baseline against any OpenAI-compatible API (OpenAI, Gemini, Groq, vLLM, LM Studio) | [30 fictional support questions](data/support/dev.jsonl) |
+| uv prompt comparison | [`experiments/uv_prompt_comparison.yaml`](experiments/uv_prompt_comparison.yaml) | Paired comparison of two prompts on answering, clarification, and abstention with alternating order | [3 version-pinned uv cases](data/README.md) |
+| Smoke test | [`experiments/smoke.yaml`](experiments/smoke.yaml) | Deterministic integration check with fixed responses, no model or API key required | [3 integration fixtures](data/smoke.jsonl) |
 
 The first support QA run with Qwen3-1.7B scored **17/20** on answerable questions
 and **7/10** on abstention cases. Median wall-clock latency was **562 ms** on
 cloud CPU. Quality scores come from manual review of one development run.
 [Review rubric and run notes](docs/prompt-review.md)
 
-## Run the model experiments
+## Quick start
 
-Use Python 3.10+ and start Ollama. From the project root, pull the model and run
-either experiment.
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), and Node 22+ (for the
+dashboard).
+
+```sh
+uv sync
+uv run evallab run experiments/smoke.yaml
+```
+
+### Run model experiments
+
+Start Ollama and pull the default model, then run any experiment config:
 
 ```sh
 ollama pull qwen3:1.7b
-python -m backend.app.prompt_baseline
-python -m backend.app.prompt_benchmark
+uv run evallab run experiments/support_baseline.yaml
+uv run evallab run experiments/uv_prompt_comparison.yaml
 ```
 
-The support baseline passes the [full handbook](data/support/policies.txt)
-and one question at a time to the model. The uv experiment passes selected
-evidence and compares two prompts across the same questions. Reports record
-model responses, references for review, latency, token counts, and generation
-settings.
+To run against an OpenAI-compatible endpoint, set `OPENAI_API_KEY` (or edit
+`base_url` and `api_key_env` in the YAML config):
 
-| Command | Default report |
+```sh
+export OPENAI_API_KEY=...
+uv run evallab run experiments/support_baseline_openai.yaml
+```
+
+Useful CLI commands:
+
+| Command | Purpose |
 | --- | --- |
-| `prompt_baseline` | `runs/support_prompt_baseline.json` |
-| `prompt_benchmark` | `runs/uv_prompt_comparison.json` |
-
-Use `--help` to see the experiment options and `--output` with a fresh path for
-repeat runs.
+| `uv run evallab run <config.yaml> [--output report.json]` | Run an experiment, store it in SQLite (`runs/evallab.db`), and optionally write JSON |
+| `uv run evallab list` | List stored runs, newest first |
+| `uv run evallab show <run_id>` | Print a run's summary table and McNemar comparisons |
+| `uv run evallab compare <run_a> <run_b> [--grader behavior]` | Paired exact McNemar test across two stored runs on shared cases |
+| `uv run evallab export <run_id>` | Export a stored run as JSON |
+| `uv run evallab import-legacy <path.json>` | Import JSON reports produced by the original scripts |
 
 ## Run the dashboard
 
-Use Python 3.10+ and Node 22.12+ or Node 24. From the project root:
+Start the FastAPI server from the project root:
 
 ```sh
-python -m venv .venv
+uv run uvicorn evallab.api:app --reload
 ```
 
-Activate the environment with `source .venv/bin/activate` in Bash or
-`.venv\Scripts\Activate.ps1` in PowerShell. Install the API dependencies and start
-FastAPI.
-
-```sh
-python -m pip install -r backend/requirements.txt
-python -m uvicorn app.main:app --app-dir backend --reload
-```
-
-In a second terminal, start the React and TypeScript workbench.
+In a second terminal, start the React and TypeScript workbench:
 
 ```sh
 cd frontend
@@ -68,25 +78,39 @@ npm ci
 npm run dev
 ```
 
-Open [the workbench](http://localhost:5173) and select **Run smoke test**.
-The smoke test uses fixed responses and runs without Ollama or an API key.
-The OpenAPI documentation is available at [localhost:8000/docs](http://127.0.0.1:8000/docs).
-To run the smoke test from the project root using the CLI, use
-`python -m backend.app.benchmark`.
+Open [the workbench](http://localhost:5173) to launch experiments, monitor live
+progress, and inspect stored runs with confidence intervals and per-case grades.
+OpenAPI documentation is available at [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+## Development and checks
+
+```sh
+# Backend: lint, format check, strict mypy, pytest with coverage
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run pytest
+
+# Frontend: Biome lint, Vitest, TypeScript + Vite build
+cd frontend
+npm run lint && npm test && npm run build
+```
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `backend/app/` | FastAPI routes, smoke benchmark, and Ollama experiment runners |
-| `frontend/` | React, TypeScript, and Vite workbench |
-| `data/` | Supporting documents and labeled evaluation cases |
+| `src/evallab/` | Core package: Pydantic schema, async providers, runner, graders, statistics, SQLite store, Typer CLI, and FastAPI app |
+| `experiments/` | YAML experiment definitions |
+| `data/` | Supporting documents and labeled evaluation datasets |
+| `tests/` | Backend unit and integration tests (mocked HTTP with `respx`) |
+| `frontend/` | React 19, TypeScript, TanStack Query, Vite, Vitest, and Biome workbench |
 | `docs/` | Review rubric and experiment results |
 
 ## Next experiment
 
 Compare full-context prompting with RAG using the same model, instruction,
 and questions. Change the context supplied to the model from the full
-handbook to retrieved passages. Track retrieval quality alongside answer
-correctness, abstention, latency, and token usage. Reserve a separate test
-set for the final comparison.
+handbook to retrieved passages. Track retrieval quality (Recall@k, MRR)
+alongside answer correctness, abstention, latency, and token usage, and add an
+LLM-as-judge grader calibrated against the manual labels with Cohen's κ. Reserve
+a separate test set for the final comparison.
