@@ -1,0 +1,25 @@
+# Retrieval-augmented generation (BM25) on the support QA dev set.
+# Uses the exact same model, options, and prompt as support_baseline.yaml so only
+# the context strategy changes (full handbook -> top-3 retrieved policy sentences).
+name: support-rag-bm25
+description: Qwen3-1.7B with top-3 BM25 retrieved passages instead of the full support handbook.
+dataset: ../data/support/dev.jsonl
+context:
+  strategy: rag
+  path: ../data/support/policies.txt
+  retriever: bm25
+  top_k: 3
+  chunk_strategy: sentence
+provider:
+  kind: ollama
+  model: qwen3:1.7b
+  base_url: http://127.0.0.1:11434
+  think: false
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]

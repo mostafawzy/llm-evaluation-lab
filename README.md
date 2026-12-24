@@ -14,6 +14,8 @@ React workbench.
 | Experiment | Config | What it measures | Dataset |
 | --- | --- | --- | --- |
 | Support QA baseline | [`experiments/support_baseline.yaml`](experiments/support_baseline.yaml) | Answer correctness, abstention, latency, and token usage with a fixed prompt and the full handbook | [30 fictional support questions](data/support/dev.jsonl) |
+| Support QA RAG (BM25) | [`experiments/support_rag_bm25.yaml`](experiments/support_rag_bm25.yaml) | Same model and prompt with top-3 BM25 retrieved passages; tracks Recall@3 and MRR against `reference_evidence` | [30 fictional support questions](data/support/dev.jsonl) |
+| Support QA RAG smoke | [`experiments/support_rag_smoke.yaml`](experiments/support_rag_smoke.yaml) | Real BM25 retrieval (18/20 Recall@3, 0.842 MRR) with deterministic fixture answers — runs offline | [30 fictional support questions](data/support/dev.jsonl) |
 | Support QA (OpenAI-compatible) | [`experiments/support_baseline_openai.yaml`](experiments/support_baseline_openai.yaml) | Same support baseline against any OpenAI-compatible API (OpenAI, Gemini, Groq, vLLM, LM Studio) | [30 fictional support questions](data/support/dev.jsonl) |
 | uv prompt comparison | [`experiments/uv_prompt_comparison.yaml`](experiments/uv_prompt_comparison.yaml) | Paired comparison of two prompts on answering, clarification, and abstention with alternating order | [3 version-pinned uv cases](data/README.md) |
 | Smoke test | [`experiments/smoke.yaml`](experiments/smoke.yaml) | Deterministic integration check with fixed responses, no model or API key required | [3 integration fixtures](data/smoke.jsonl) |
@@ -31,6 +33,7 @@ dashboard).
 ```sh
 uv sync
 uv run evallab run experiments/smoke.yaml
+uv run evallab run experiments/support_rag_smoke.yaml
 ```
 
 ### Run model experiments
@@ -40,6 +43,7 @@ Start Ollama and pull the default model, then run any experiment config:
 ```sh
 ollama pull qwen3:1.7b
 uv run evallab run experiments/support_baseline.yaml
+uv run evallab run experiments/support_rag_bm25.yaml
 uv run evallab run experiments/uv_prompt_comparison.yaml
 ```
 
@@ -57,8 +61,9 @@ Useful CLI commands:
 | --- | --- |
 | `uv run evallab run <config.yaml> [--output report.json]` | Run an experiment, store it in SQLite (`runs/evallab.db`), and optionally write JSON |
 | `uv run evallab list` | List stored runs, newest first |
-| `uv run evallab show <run_id>` | Print a run's summary table and McNemar comparisons |
+| `uv run evallab show <run_id>` | Print a run's summary table, Recall@k/MRR, and McNemar comparisons |
 | `uv run evallab compare <run_a> <run_b> [--grader behavior]` | Paired exact McNemar test across two stored runs on shared cases |
+| `uv run evallab calibrate <run_id> <labels.jsonl> [--grader llm_judge]` | Compute Cohen's κ and list disagreements between an automated grader and human labels |
 | `uv run evallab export <run_id>` | Export a stored run as JSON |
 | `uv run evallab import-legacy <path.json>` | Import JSON reports produced by the original scripts |
 

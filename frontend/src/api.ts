@@ -5,12 +5,23 @@ export type GraderSummary = {
   total: number;
   rate: number | null;
   ci95: [number, number] | null;
+  unsupported_claims?: number | null;
+};
+
+export type RetrievalSummary = {
+  top_k: number;
+  hits: number;
+  total: number;
+  recall_at_k: number | null;
+  recall_ci95: [number, number] | null;
+  mrr: number | null;
 };
 
 export type VariantSummary = {
   cases: number;
   errors: number;
   graders: Record<string, GraderSummary>;
+  retrieval?: RetrievalSummary | null;
   latency_ms_p50: number | null;
   latency_ms_p95: number | null;
   input_tokens: number | null;
@@ -65,7 +76,20 @@ export type Case = {
   reference_answer: string;
 };
 
-export type Grade = { grader: string; passed: boolean | null; score: number | null; detail: string };
+export type RetrievedChunk = {
+  text: string;
+  score: number;
+  rank: number;
+  section: string | null;
+};
+
+export type Grade = {
+  grader: string;
+  passed: boolean | null;
+  score: number | null;
+  detail: string;
+  unsupported_claim?: boolean | null;
+};
 
 export type CaseResult = {
   case_id: string;
@@ -81,6 +105,7 @@ export type CaseResult = {
   } | null;
   error: string | null;
   grades: Grade[];
+  retrieved?: RetrievedChunk[];
 };
 
 export type RunReport = Omit<RunListItem, 'progress'> & {

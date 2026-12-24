@@ -110,7 +110,7 @@ def reference_overlap(case: Case, answer: str) -> Grade:
     )
 
 
-GRADERS: dict[GraderName, Callable[[Case, str], Grade]] = {
+GRADERS: dict[str, Callable[[Case, str], Grade]] = {
     "exact_match": exact_match,
     "behavior": behavior,
     "reference_overlap": reference_overlap,
@@ -118,4 +118,4 @@ GRADERS: dict[GraderName, Callable[[Case, str], Grade]] = {
 
 
 def grade(case: Case, answer: str, names: list[GraderName]) -> list[Grade]:
-    return [GRADERS[name](case, answer) for name in names]
+    return [GRADERS[name](case, answer) for name in names if name in GRADERS]

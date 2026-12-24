@@ -176,6 +176,7 @@ function RunDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
 function SummaryTable({ summary }: { summary: Summary }) {
   const graders = [...new Set(Object.values(summary.variants).flatMap((v) => Object.keys(v.graders)))].sort();
+  const hasRetrieval = Object.values(summary.variants).some((v) => v.retrieval != null);
   return (
     <>
       <h3>Summary</h3>
@@ -187,6 +188,12 @@ function SummaryTable({ summary }: { summary: Summary }) {
               {graders.map((g) => (
                 <th key={g}>{g}</th>
               ))}
+              {hasRetrieval && (
+                <>
+                  <th>Recall@k</th>
+                  <th>MRR</th>
+                </>
+              )}
               <th>p50</th>
               <th>p95</th>
               <th>Output tokens</th>
@@ -200,6 +207,16 @@ function SummaryTable({ summary }: { summary: Summary }) {
                 {graders.map((g) => (
                   <td key={g}>{passRate(v.graders[g])}</td>
                 ))}
+                {hasRetrieval && (
+                  <>
+                    <td>
+                      {v.retrieval?.recall_at_k != null
+                        ? `${v.retrieval.hits}/${v.retrieval.total} (${percent(v.retrieval.recall_at_k)} @${v.retrieval.top_k})`
+                        : '–'}
+                    </td>
+                    <td>{v.retrieval?.mrr != null ? v.retrieval.mrr.toFixed(3) : '–'}</td>
+                  </>
+                )}
                 <td>{ms(v.latency_ms_p50)}</td>
                 <td>{ms(v.latency_ms_p95)}</td>
                 <td>{v.output_tokens ?? '–'}</td>
@@ -246,7 +263,22 @@ function CaseTable({ report }: { report: RunReport }) {
                     {c?.reference_answer}
                   </td>
                   <td>{r.variant}</td>
-                  <td className="answer">{r.error ? <em>{r.error}</em> : r.generation?.answer}</td>
+                  <td className="answer">
+                    {r.error ? <em>{r.error}</em> : r.generation?.answer}
+                    {!!r.retrieved?.length && (
+                      <details>
+                        <summary className="muted">Retrieved ({r.retrieved.length})</summary>
+                        <ol>
+                          {r.retrieved.map((chunk) => (
+                            <li key={chunk.rank}>
+                              {chunk.section && <strong>[{chunk.section}] </strong>}
+                              {chunk.text} <span className="muted">({chunk.score})</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    )}
+                  </td>
                   <td>
                     {r.grades.map((g) => (
                       <span
@@ -256,6 +288,7 @@ function CaseTable({ report }: { report: RunReport }) {
                       >
                         {g.grader}
                         {g.score != null && g.grader === 'reference_overlap' ? ` ${percent(g.score)}` : ''}
+                        {g.unsupported_claim ? ' · unsupported claim' : ''}
                       </span>
                     ))}
                   </td>

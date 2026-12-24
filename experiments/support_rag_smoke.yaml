@@ -1,0 +1,20 @@
+# Offline RAG integration check: real BM25 retrieval over policies.txt with fixture answers.
+# Measures real Recall@3 and MRR against reference_evidence with no model or API key needed.
+name: support-rag-smoke
+description: Real BM25 retrieval over the support handbook with deterministic fixture answers.
+dataset: ../data/support/dev.jsonl
+context:
+  strategy: rag
+  path: ../data/support/policies.txt
+  retriever: bm25
+  top_k: 3
+  chunk_strategy: sentence
+provider:
+  kind: fixture
+  responses:
+    How long does standard shipping take once an order is sent?: 3–5 business days after dispatch.
+    If I pick express shipping, what's the delivery estimate?: 1–2 business days after dispatch.
+  default: The policy documents do not specify this.
+prompts:
+  structured: Answer the question using only the retrieved policy passages.
+graders: [behavior, reference_overlap]

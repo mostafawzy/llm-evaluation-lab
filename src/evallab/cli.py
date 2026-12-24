@@ -11,6 +11,8 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from .judge import calibrate as run_calibration
+from .judge import load_human_labels
 from .legacy import import_legacy
 from .report import RunReport
 from .runner import Runner, load_config
@@ -31,9 +33,13 @@ def print_summary(report: RunReport) -> None:
         return
     table = Table(title=f"{report.name} · {report.model} · run {report.id}")
     graders = sorted({g for v in report.summary.variants.values() for g in v.graders})
+    has_retrieval = any(v.retrieval is not None for v in report.summary.variants.values())
     table.add_column("Variant")
     for grader in graders:
         table.add_column(grader, justify="right")
+    if has_retrieval:
+        table.add_column("Recall@k", justify="right")
+        table.add_column("MRR", justify="right")
     for column in ("p50 ms", "p95 ms", "in tok", "out tok", "errors"):
         table.add_column(column, justify="right")
     for name, variant in report.summary.variants.items():
@@ -46,6 +52,13 @@ def print_summary(report: RunReport) -> None:
                 cells.append(
                     f"{g.passed}/{g.total} {_pct(g.rate)} [{g.ci95[0]:.0%}–{g.ci95[1]:.0%}]"
                 )
+        if has_retrieval:
+            ret = variant.retrieval
+            if ret is None or ret.recall_at_k is None:
+                cells.extend(["–", "–"])
+            else:
+                cells.append(f"{ret.hits}/{ret.total} {_pct(ret.recall_at_k)} (@{ret.top_k})")
+                cells.append(f"{ret.mrr:.3f}" if ret.mrr is not None else "–")
         table.add_row(
             name,
             *cells,
@@ -191,6 +204,22 @@ def compare(
             }
         )
     )
+
+
+@app.command()
+def calibrate(
+    run_id: str,
+    labels: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Human labels JSONL")],
+    grader: str = "llm_judge",
+    variant: Annotated[str | None, typer.Option()] = None,
+) -> None:
+    """Measure agreement (Cohen's kappa) between an automated grader and human labels."""
+    report = _load(Store(), run_id)
+    try:
+        result = run_calibration(report, load_human_labels(labels), grader=grader, variant=variant)
+    except ValueError as error:
+        raise typer.BadParameter(str(error)) from error
+    console.print_json(result.model_dump_json())
 
 
 @app.command("import-legacy")

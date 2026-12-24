@@ -12,6 +12,14 @@ const summary = {
       cases: 30,
       errors: 0,
       graders: { behavior: { passed: 24, total: 30, rate: 0.8, ci95: [0.627, 0.905] as [number, number] } },
+      retrieval: {
+        top_k: 3,
+        hits: 18,
+        total: 20,
+        recall_at_k: 0.9,
+        recall_ci95: [0.699, 0.972] as [number, number],
+        mrr: 0.842,
+      },
       latency_ms_p50: 562,
       latency_ms_p95: 1430,
       input_tokens: 10230,
@@ -75,6 +83,14 @@ const report: RunReport = {
       },
       error: null,
       grades: [{ grader: 'behavior', passed: true, score: 1, detail: 'expected abstain, detected abstain' }],
+      retrieved: [
+        {
+          rank: 1,
+          score: 2.31,
+          section: 'Delivery',
+          text: 'Express delivery takes 1–2 business days after dispatch.',
+        },
+      ],
     },
   ],
 };
@@ -130,6 +146,9 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: 'support-baseline' }));
     expect(await screen.findByText('How much does express delivery cost?')).toBeTruthy();
     expect(screen.getByText('24/30 (95% CI 63%–91%)')).toBeTruthy();
+    expect(screen.getByText('18/20 (90% @3)')).toBeTruthy();
+    expect(screen.getByText('0.842')).toBeTruthy();
+    expect(screen.getByText('Retrieved (1)')).toBeTruthy();
     expect(screen.getByTitle('expected abstain, detected abstain')).toBeTruthy();
   });
 

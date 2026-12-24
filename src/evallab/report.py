@@ -11,7 +11,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from .schema import Case, CaseResult
-from .stats import mcnemar_exact, percentile, wilson_interval
+from .stats import mcnemar_exact, percentile, recall_at_k, reciprocal_rank, wilson_interval
 
 RunStatus = Literal["running", "completed", "failed"]
 
@@ -21,12 +21,23 @@ class GraderSummary(BaseModel):
     total: int
     rate: float | None
     ci95: tuple[float, float] | None
+    unsupported_claims: int | None = None
+
+
+class RetrievalSummary(BaseModel):
+    top_k: int
+    hits: int
+    total: int
+    recall_at_k: float | None
+    recall_ci95: tuple[float, float] | None
+    mrr: float | None
 
 
 class VariantSummary(BaseModel):
     cases: int
     errors: int
     graders: dict[str, GraderSummary]
+    retrieval: RetrievalSummary | None = None
     latency_ms_p50: float | None
     latency_ms_p95: float | None
     input_tokens: int | None
@@ -74,7 +85,41 @@ def _clean(value: float) -> float | None:
     return None if math.isnan(value) else round(value, 4)
 
 
+def _summarize_retrieval(
+    results: list[CaseResult], cases_by_id: dict[str, Case]
+) -> RetrievalSummary | None:
+    if not any(r.retrieved for r in results):
+        return None
+    top_k = max(len(r.retrieved) for r in results)
+    hits = 0
+    total = 0
+    rr_sum = 0.0
+    for r in results:
+        case = cases_by_id.get(r.case_id)
+        if case is None or not case.reference_evidence:
+            continue
+        passages = [chunk.text for chunk in r.retrieved]
+        total += 1
+        if recall_at_k(passages, case.reference_evidence):
+            hits += 1
+        rr_sum += reciprocal_rank(passages, case.reference_evidence)
+    if total == 0:
+        return RetrievalSummary(
+            top_k=top_k, hits=0, total=0, recall_at_k=None, recall_ci95=None, mrr=None
+        )
+    prop = wilson_interval(hits, total)
+    return RetrievalSummary(
+        top_k=top_k,
+        hits=hits,
+        total=total,
+        recall_at_k=_clean(prop.rate),
+        recall_ci95=(round(prop.ci_low, 4), round(prop.ci_high, 4)),
+        mrr=round(rr_sum / total, 4),
+    )
+
+
 def summarize(report: RunReport) -> Summary:
+    cases_by_id = {case.id: case for case in report.cases}
     by_variant: dict[str, list[CaseResult]] = {}
     for result in report.results:
         by_variant.setdefault(result.variant, []).append(result)
@@ -84,18 +129,16 @@ def summarize(report: RunReport) -> Summary:
         generations = [r.generation for r in results if r.generation is not None]
         graders: dict[str, GraderSummary] = {}
         for grader in sorted({g.grader for r in results for g in r.grades}):
-            outcomes = [
-                g.passed
-                for r in results
-                for g in r.grades
-                if g.grader == grader and g.passed is not None
-            ]
+            grades_for = [g for r in results for g in r.grades if g.grader == grader]
+            outcomes = [g.passed for g in grades_for if g.passed is not None]
             prop = wilson_interval(sum(outcomes), len(outcomes))
+            flags = [g.unsupported_claim for g in grades_for if g.unsupported_claim is not None]
             graders[grader] = GraderSummary(
                 passed=prop.passed,
                 total=prop.total,
                 rate=_clean(prop.rate),
                 ci95=(round(prop.ci_low, 4), round(prop.ci_high, 4)) if prop.total else None,
+                unsupported_claims=sum(flags) if flags else None,
             )
         latencies = [g.latency_ms for g in generations if not g.cached]
         inputs = [g.input_tokens for g in generations if g.input_tokens is not None]
@@ -104,6 +147,7 @@ def summarize(report: RunReport) -> Summary:
             cases=len(results),
             errors=sum(r.error is not None for r in results),
             graders=graders,
+            retrieval=_summarize_retrieval(results, cases_by_id),
             latency_ms_p50=_clean(percentile(latencies, 50)),
             latency_ms_p95=_clean(percentile(latencies, 95)),
             input_tokens=sum(inputs) if inputs else None,

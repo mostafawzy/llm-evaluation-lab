@@ -109,6 +109,26 @@ ProviderConfig = Annotated[
 ]
 
 
+class OllamaEmbeddingConfig(BaseModel):
+    kind: Literal["ollama"] = "ollama"
+    model: str = "nomic-embed-text"
+    base_url: str = "http://127.0.0.1:11434"
+    timeout_s: float = 60
+
+
+class OpenAIEmbeddingConfig(BaseModel):
+    kind: Literal["openai"] = "openai"
+    model: str = "text-embedding-3-small"
+    base_url: str = "https://api.openai.com/v1"
+    api_key_env: str | None = "OPENAI_API_KEY"
+    timeout_s: float = 60
+
+
+EmbeddingConfig = Annotated[
+    OllamaEmbeddingConfig | OpenAIEmbeddingConfig, Field(discriminator="kind")
+]
+
+
 class CaseEvidenceContext(BaseModel):
     """Supply each case's own ``evidence`` passages."""
 
@@ -122,15 +142,36 @@ class CorpusContext(BaseModel):
     path: Path
 
 
+class RagContext(BaseModel):
+    """Retrieve top-k passages from a corpus file using BM25, embeddings, or hybrid RRF."""
+
+    strategy: Literal["rag"] = "rag"
+    path: Path
+    retriever: Literal["bm25", "embedding", "hybrid"] = "bm25"
+    top_k: int = Field(default=3, ge=1, le=50)
+    chunk_strategy: Literal["sentence", "paragraph", "fixed"] = "sentence"
+    chunk_size: int = Field(default=120, ge=10, le=2000)
+    chunk_overlap: int = Field(default=20, ge=0, le=500)
+    embedding: EmbeddingConfig | None = None
+
+    @model_validator(mode="after")
+    def _check_rag_options(self) -> RagContext:
+        if self.retriever in ("embedding", "hybrid") and self.embedding is None:
+            raise ValueError(f"retriever={self.retriever!r} requires an embedding configuration")
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("chunk_overlap must be smaller than chunk_size")
+        return self
+
+
 class NoContext(BaseModel):
     strategy: Literal["none"] = "none"
 
 
 ContextConfig = Annotated[
-    CaseEvidenceContext | CorpusContext | NoContext, Field(discriminator="strategy")
+    CaseEvidenceContext | CorpusContext | RagContext | NoContext, Field(discriminator="strategy")
 ]
 
-GraderName = Literal["exact_match", "behavior", "reference_overlap"]
+GraderName = Literal["exact_match", "behavior", "reference_overlap", "llm_judge"]
 
 
 class GenerationOptions(BaseModel):
@@ -138,6 +179,15 @@ class GenerationOptions(BaseModel):
     seed: int | None = 42
     max_tokens: int = 192
     num_ctx: int | None = None  # Ollama only
+
+
+class JudgeConfig(BaseModel):
+    """Provider and options used by the ``llm_judge`` grader."""
+
+    provider: ProviderConfig
+    options: GenerationOptions = Field(
+        default_factory=lambda: GenerationOptions(temperature=0, seed=42, max_tokens=256)
+    )
 
 
 class ExperimentConfig(BaseModel):
@@ -151,17 +201,29 @@ class ExperimentConfig(BaseModel):
     options: GenerationOptions = Field(default_factory=GenerationOptions)
     prompts: dict[str, str] = Field(min_length=1)
     graders: list[GraderName] = Field(default_factory=lambda: list[GraderName](["behavior"]))
+    judge: JudgeConfig | None = None
     concurrency: int = Field(default=1, ge=1, le=64)
     alternate_order: bool = True
     cache: bool = False
+
+    @model_validator(mode="after")
+    def _check_judge(self) -> ExperimentConfig:
+        if "llm_judge" in self.graders and self.judge is None:
+            raise ValueError("graders includes 'llm_judge' but no judge configuration was provided")
+        return self
 
     def resolve_paths(self, base: Path) -> ExperimentConfig:
         """Make dataset/corpus paths absolute relative to ``base`` (the project root)."""
         updates: dict[str, Any] = {}
         if not self.dataset.is_absolute():
             updates["dataset"] = (base / self.dataset).resolve()
-        if isinstance(self.context, CorpusContext) and not self.context.path.is_absolute():
-            updates["context"] = CorpusContext(path=(base / self.context.path).resolve())
+        if (
+            isinstance(self.context, CorpusContext | RagContext)
+            and not self.context.path.is_absolute()
+        ):
+            updates["context"] = self.context.model_copy(
+                update={"path": (base / self.context.path).resolve()}
+            )
         return self.model_copy(update=updates)
 
 
@@ -178,11 +240,19 @@ class Generation(BaseModel):
     cached: bool = False
 
 
+class RetrievedChunk(BaseModel):
+    text: str
+    score: float
+    rank: int
+    section: str | None = None
+
+
 class Grade(BaseModel):
     grader: str
     passed: bool | None
     score: float | None = None
     detail: str = ""
+    unsupported_claim: bool | None = None
 
 
 class CaseResult(BaseModel):
@@ -192,6 +262,16 @@ class CaseResult(BaseModel):
     generation: Generation | None
     error: str | None = None
     grades: list[Grade] = Field(default_factory=list)
+    retrieved: list[RetrievedChunk] = Field(default_factory=list)
+
+
+class HumanLabel(BaseModel):
+    """Manual rubric decision for one case, used to calibrate ``llm_judge``."""
+
+    case_id: str = Field(min_length=1)
+    passed: bool
+    unsupported_claim: bool = False
+    reason: str = ""
 
 
 def sha256_bytes(data: bytes) -> str:
