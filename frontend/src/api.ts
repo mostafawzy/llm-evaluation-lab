@@ -117,6 +117,76 @@ export type RunReport = Omit<RunListItem, 'progress'> & {
   error: string | null;
 };
 
+export type LabelItem = {
+  run_id: string;
+  variant: string;
+  case_id: string;
+  passed: boolean;
+  unsupported_claim: boolean;
+  reason: string;
+  updated_at: string;
+};
+
+export type LabelPayload = {
+  variant: string;
+  case_id: string;
+  passed: boolean;
+  unsupported_claim?: boolean;
+  reason?: string;
+};
+
+export type CalibrationReport = {
+  run_id: string;
+  variant: string;
+  grader: string;
+  n: number;
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  agreement: number;
+  expected_agreement: number;
+  kappa: number;
+  disagreements: Array<{
+    case_id: string;
+    grader_passed: boolean;
+    human_passed: boolean;
+    grader_detail: string;
+    human_reason: string;
+  }>;
+};
+
+export type ComparedCase = {
+  case_id: string;
+  question: string;
+  expected_behavior: string;
+  reference_answer: string;
+  answer_a: string | null;
+  answer_b: string | null;
+  passed_a: boolean | null;
+  passed_b: boolean | null;
+  changed: boolean;
+};
+
+export type RunComparison = {
+  run_a: string;
+  run_b: string;
+  name_a: string;
+  name_b: string;
+  variant_a: string;
+  variant_b: string;
+  grader: string;
+  shared_cases: number;
+  a_passed: number;
+  b_passed: number;
+  a_only: number;
+  b_only: number;
+  both: number;
+  neither: number;
+  p_value: number;
+  cases: ComparedCase[];
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -141,4 +211,19 @@ export const api = {
   startRun: (experiment: string) =>
     request<RunListItem>('/api/runs', { method: 'POST', body: JSON.stringify({ experiment }) }),
   deleteRun: (id: string) => request<void>(`/api/runs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  labels: (runId: string) => request<LabelItem[]>(`/api/runs/${encodeURIComponent(runId)}/labels`),
+  saveLabel: (runId: string, body: LabelPayload) =>
+    request<LabelItem>(`/api/runs/${encodeURIComponent(runId)}/labels`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  calibration: (runId: string, grader: string, variant?: string) => {
+    const params = new URLSearchParams({ grader });
+    if (variant) params.set('variant', variant);
+    return request<CalibrationReport>(`/api/runs/${encodeURIComponent(runId)}/calibration?${params}`);
+  },
+  compare: (runA: string, runB: string, grader: string) => {
+    const params = new URLSearchParams({ run_a: runA, run_b: runB, grader });
+    return request<RunComparison>(`/api/compare?${params}`);
+  },
 };

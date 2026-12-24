@@ -95,14 +95,77 @@ const report: RunReport = {
   ],
 };
 
+const runB: RunListItem = { ...run, id: 'def456', name: 'support-rag-bm25' };
+
 function mockApi() {
+  const savedLabels: Array<Record<string, unknown>> = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const body = (data: unknown, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
     if (url === '/api/experiments') return body([experiment]);
     if (url === '/api/runs' && init?.method === 'POST') return body({ ...run, id: 'new1' }, 202);
-    if (url === '/api/runs') return body([run]);
+    if (url === '/api/runs') return body([run, runB]);
+    if (url.endsWith('/labels') && init?.method === 'PUT') {
+      const item = {
+        ...JSON.parse(String(init.body)),
+        run_id: run.id,
+        unsupported_claim: false,
+        reason: '',
+        updated_at: '2026-12-09T10:05:00Z',
+      };
+      savedLabels.push(item);
+      return body(item);
+    }
+    if (url.endsWith('/labels')) return body(savedLabels);
+    if (url.includes('/calibration')) {
+      return body({
+        run_id: run.id,
+        variant: 'structured',
+        grader: 'behavior',
+        n: 1,
+        tp: 1,
+        tn: 0,
+        fp: 0,
+        fn: 0,
+        agreement: 1,
+        expected_agreement: 1,
+        kappa: 1,
+        disagreements: [],
+      });
+    }
+    if (url.startsWith('/api/compare')) {
+      return body({
+        run_a: run.id,
+        run_b: runB.id,
+        name_a: 'support-baseline (qwen3:1.7b)',
+        name_b: 'support-rag-bm25 (qwen3:1.7b)',
+        variant_a: 'structured',
+        variant_b: 'structured',
+        grader: 'behavior',
+        shared_cases: 1,
+        a_passed: 0,
+        b_passed: 1,
+        a_only: 0,
+        b_only: 1,
+        both: 0,
+        neither: 0,
+        p_value: 1,
+        cases: [
+          {
+            case_id: 'support-21',
+            question: 'How much does express delivery cost?',
+            expected_behavior: 'abstain',
+            reference_answer: 'The policy documents do not specify this.',
+            answer_a: '$10',
+            answer_b: 'The documents do not specify the cost.',
+            passed_a: false,
+            passed_b: true,
+            changed: true,
+          },
+        ],
+      });
+    }
     if (url.startsWith('/api/runs/')) return body(report);
     return body({ detail: 'Not found' }, 404);
   });
@@ -136,12 +199,12 @@ describe('format helpers', () => {
 });
 
 describe('App', () => {
-  it('lists experiments and runs, and opens a run', async () => {
+  it('lists experiments and runs, opens a run, and records a human review label', async () => {
     mockApi();
     renderApp();
     expect(await screen.findByRole('heading', { name: 'smoke' })).toBeTruthy();
     const runsTable = (await screen.findByText('support-baseline')).closest('table') as HTMLElement;
-    expect(within(runsTable).getByText('structured: 24/30')).toBeTruthy();
+    expect(within(runsTable).getAllByText('structured: 24/30').length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole('button', { name: 'support-baseline' }));
     expect(await screen.findByText('How much does express delivery cost?')).toBeTruthy();
@@ -150,6 +213,18 @@ describe('App', () => {
     expect(screen.getByText('0.842')).toBeTruthy();
     expect(screen.getByText('Retrieved (1)')).toBeTruthy();
     expect(screen.getByTitle('expected abstain, detected abstain')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pass' }));
+    expect(await screen.findByText('1.000')).toBeTruthy();
+  });
+
+  it('compares two runs side by side', async () => {
+    mockApi();
+    renderApp();
+    await screen.findByText('support-baseline');
+    await userEvent.click(screen.getByRole('button', { name: 'Compare runs' }));
+    expect(await screen.findByText('Improved')).toBeTruthy();
+    expect(screen.getByText('A only: 0 · B only: 1')).toBeTruthy();
   });
 
   it('starts a run from an experiment card', async () => {

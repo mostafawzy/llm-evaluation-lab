@@ -84,8 +84,20 @@ npm run dev
 ```
 
 Open [the workbench](http://localhost:5173) to launch experiments, monitor live
-progress, and inspect stored runs with confidence intervals and per-case grades.
+progress, inspect stored runs (with 95% CI bars, Recall@k/MRR, and retrieved
+passages), record inline **Human Review** labels with live **Cohen's κ**
+calibration, and **Compare runs** side by side with exact McNemar p-values.
 OpenAPI documentation is available at [127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+### Run with Docker Compose
+
+Start the API and dashboard together (with `runs/` mounted for SQLite persistence):
+
+```sh
+docker compose up --build
+```
+
+Add `--profile ollama` to also start a local Ollama container.
 
 ## Development and checks
 

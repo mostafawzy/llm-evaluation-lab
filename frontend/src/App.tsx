@@ -1,23 +1,61 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, type RunListItem, type RunReport, type Summary } from './api';
+import {
+  api,
+  type GraderSummary,
+  type LabelItem,
+  type RunListItem,
+  type RunReport,
+  type Summary,
+} from './api';
+import { CompareRuns } from './CompareRuns';
 import { formatDate, ms, passRate, percent } from './format';
 
 const POLL_MS = 1000;
 
 export function App() {
+  const [tab, setTab] = useState<'workbench' | 'compare'>('workbench');
   const [selected, setSelected] = useState<string>();
+  const runs = useQuery({
+    queryKey: ['runs'],
+    queryFn: api.runs,
+    refetchInterval: (query) => (query.state.data?.some((run) => run.status === 'running') ? POLL_MS : false),
+  });
+
   return (
     <main>
       <header>
         <div>
           <h1>LLM Evaluation Lab</h1>
-          <p>Run config-driven experiments and compare prompts and models with confidence intervals.</p>
+          <p>Run config-driven experiments, review answers, and compare models with confidence intervals.</p>
         </div>
+        <nav className="tabs" aria-label="Views">
+          <button
+            type="button"
+            className={tab === 'workbench' ? '' : 'secondary'}
+            onClick={() => setTab('workbench')}
+          >
+            Workbench
+          </button>
+          <button
+            type="button"
+            className={tab === 'compare' ? '' : 'secondary'}
+            onClick={() => setTab('compare')}
+          >
+            Compare runs
+          </button>
+        </nav>
       </header>
-      <Experiments onStarted={setSelected} />
-      <Runs selected={selected} onSelect={setSelected} />
-      {selected && <RunDetail id={selected} onClose={() => setSelected(undefined)} />}
+
+      {tab === 'workbench' ? (
+        <>
+          <Experiments onStarted={setSelected} />
+          <Runs runs={runs} selected={selected} onSelect={setSelected} />
+          {selected && <RunDetail id={selected} onClose={() => setSelected(undefined)} />}
+        </>
+      ) : (
+        <CompareRuns runs={runs.data ?? []} />
+      )}
     </main>
   );
 }
@@ -79,13 +117,15 @@ function Status({ run }: { run: Pick<RunListItem, 'status' | 'progress'> }) {
   return <span className={`badge ${run.status}`}>{label}</span>;
 }
 
-function Runs({ selected, onSelect }: { selected?: string; onSelect: (id: string) => void }) {
-  const runs = useQuery({
-    queryKey: ['runs'],
-    queryFn: api.runs,
-    refetchInterval: (query) => (query.state.data?.some((run) => run.status === 'running') ? POLL_MS : false),
-  });
-
+function Runs({
+  runs,
+  selected,
+  onSelect,
+}: {
+  runs: { data?: RunListItem[]; error: Error | null };
+  selected?: string;
+  onSelect: (id: string) => void;
+}) {
   return (
     <section aria-labelledby="runs">
       <h2 id="runs">Runs</h2>
@@ -135,6 +175,18 @@ function RunDetail({ id, onClose }: { id: string; onClose: () => void }) {
     queryFn: () => api.run(id),
     refetchInterval: (query) => (query.state.data?.status === 'running' ? POLL_MS : false),
   });
+  const labels = useQuery({
+    queryKey: ['labels', id],
+    queryFn: () => api.labels(id),
+  });
+  const saveLabel = useMutation({
+    mutationFn: (payload: { variant: string; case_id: string; passed: boolean }) =>
+      api.saveLabel(id, payload),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ['labels', id] });
+      client.invalidateQueries({ queryKey: ['calibration', id] });
+    },
+  });
   const remove = useMutation({
     mutationFn: () => api.deleteRun(id),
     onSuccess: () => {
@@ -143,9 +195,24 @@ function RunDetail({ id, onClose }: { id: string; onClose: () => void }) {
     },
   });
 
-  if (run.error) return <p role="alert">{run.error.message}</p>;
-  if (!run.data) return <p role="status">Loading run…</p>;
   const report = run.data;
+  const firstVariant = report?.results[0]?.variant;
+  const primaryGrader = report?.summary?.variants[firstVariant ?? '']?.graders.llm_judge
+    ? 'llm_judge'
+    : 'behavior';
+  const hasLabels = (labels.data?.length ?? 0) > 0;
+  const calibration = useQuery({
+    queryKey: ['calibration', id, primaryGrader, firstVariant],
+    queryFn: () => api.calibration(id, primaryGrader, firstVariant),
+    enabled: Boolean(report && hasLabels && firstVariant),
+  });
+
+  if (run.error) return <p role="alert">{run.error.message}</p>;
+  if (!report) return <p role="status">Loading run…</p>;
+
+  const labelMap = new Map<string, LabelItem>(
+    (labels.data ?? []).map((l) => [`${l.variant}:${l.case_id}`, l]),
+  );
 
   return (
     <section aria-labelledby="detail" className="detail">
@@ -169,8 +236,47 @@ function RunDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </p>
       {report.error && <p role="alert">{report.error}</p>}
       {report.summary && <SummaryTable summary={report.summary} />}
-      <CaseTable report={report} />
+      {calibration.data && (
+        <section className="stats-strip" aria-label="Human calibration">
+          <div className="stat">
+            <span className="muted">Human reviewed</span>
+            <strong>{calibration.data.n} cases</strong>
+          </div>
+          <div className="stat">
+            <span className="muted">Agreement vs {calibration.data.grader}</span>
+            <strong>{percent(calibration.data.agreement)}</strong>
+          </div>
+          <div className="stat">
+            <span className="muted">Cohen&apos;s κ</span>
+            <strong>{calibration.data.kappa.toFixed(3)}</strong>
+          </div>
+          <div className="stat">
+            <span className="muted">Disagreements</span>
+            <strong>{calibration.data.disagreements.length}</strong>
+          </div>
+        </section>
+      )}
+      <CaseTable
+        report={report}
+        labels={labelMap}
+        onReview={(variant, caseId, passed) => saveLabel.mutate({ variant, case_id: caseId, passed })}
+      />
     </section>
+  );
+}
+
+function RateBar({ grade }: { grade: GraderSummary | undefined }) {
+  if (!grade || grade.rate == null) return <>–</>;
+  const low = (grade.ci95?.[0] ?? grade.rate) * 100;
+  const high = (grade.ci95?.[1] ?? grade.rate) * 100;
+  return (
+    <div>
+      <div>{passRate(grade)}</div>
+      <div className="bar-track" aria-hidden="true">
+        <div className="bar-fill" style={{ width: `${grade.rate * 100}%` }} />
+        <div className="bar-ci" style={{ left: `${low}%`, width: `${Math.max(1, high - low)}%` }} />
+      </div>
+    </div>
   );
 }
 
@@ -205,7 +311,9 @@ function SummaryTable({ summary }: { summary: Summary }) {
               <tr key={name}>
                 <th scope="row">{name}</th>
                 {graders.map((g) => (
-                  <td key={g}>{passRate(v.graders[g])}</td>
+                  <td key={g}>
+                    <RateBar grade={v.graders[g]} />
+                  </td>
                 ))}
                 {hasRetrieval && (
                   <>
@@ -235,11 +343,19 @@ function SummaryTable({ summary }: { summary: Summary }) {
   );
 }
 
-function CaseTable({ report }: { report: RunReport }) {
+function CaseTable({
+  report,
+  labels,
+  onReview,
+}: {
+  report: RunReport;
+  labels: Map<string, LabelItem>;
+  onReview: (variant: string, caseId: string, passed: boolean) => void;
+}) {
   const cases = new Map(report.cases.map((c) => [c.id, c]));
   return (
     <>
-      <h3>Cases</h3>
+      <h3>Cases &amp; Human Review</h3>
       <div className="table-wrap">
         <table>
           <thead>
@@ -249,11 +365,13 @@ function CaseTable({ report }: { report: RunReport }) {
               <th>Prompt</th>
               <th>Answer</th>
               <th>Grades</th>
+              <th>Review</th>
             </tr>
           </thead>
           <tbody>
             {report.results.map((r) => {
               const c = cases.get(r.case_id);
+              const label = labels.get(`${r.variant}:${r.case_id}`);
               return (
                 <tr key={`${r.case_id}-${r.variant}`}>
                   <th scope="row">{c?.question ?? r.case_id}</th>
@@ -291,6 +409,24 @@ function CaseTable({ report }: { report: RunReport }) {
                         {g.unsupported_claim ? ' · unsupported claim' : ''}
                       </span>
                     ))}
+                  </td>
+                  <td>
+                    <div className="review-btns">
+                      <button
+                        type="button"
+                        className={label?.passed === true ? 'review-pass' : 'secondary'}
+                        onClick={() => onReview(r.variant, r.case_id, true)}
+                      >
+                        Pass
+                      </button>
+                      <button
+                        type="button"
+                        className={label?.passed === false ? 'danger' : 'secondary'}
+                        onClick={() => onReview(r.variant, r.case_id, false)}
+                      >
+                        Fail
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );

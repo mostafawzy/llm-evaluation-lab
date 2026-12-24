@@ -217,3 +217,35 @@ def test_cli_run_list_show_export_compare(tmp_path: Path) -> None:
     )
     assert compared.exit_code == 0, compared.output
     assert json.loads(compared.output)["p_value"] == 1.0
+
+
+def test_api_labels_calibration_compare_and_sse(store: Store) -> None:
+    with TestClient(create_app(store, ROOT / "experiments")) as client:
+        run_a = client.post("/api/experiments/smoke").json()["run_id"]
+        run_b = client.post("/api/experiments/smoke").json()["run_id"]
+
+        # Save human labels and verify live calibration
+        for cid, passed in [("config", True), ("timeout", True), ("missing", False)]:
+            resp = client.put(
+                f"/api/runs/{run_a}/labels",
+                json={"variant": "fixture", "case_id": cid, "passed": passed, "reason": "checked"},
+            )
+            assert resp.status_code == 200
+        labels = client.get(f"/api/runs/{run_a}/labels").json()
+        assert len(labels) == 3
+
+        cal = client.get(f"/api/runs/{run_a}/calibration?grader=exact_match").json()
+        assert cal["n"] == 3
+        assert len(cal["disagreements"]) == 1
+        assert cal["disagreements"][0]["case_id"] == "missing"
+
+        # Compare two runs side by side
+        cmp = client.get(f"/api/compare?run_a={run_a}&run_b={run_b}&grader=exact_match").json()
+        assert cmp["shared_cases"] == 3
+        assert cmp["p_value"] == 1.0
+        assert len(cmp["cases"]) == 3
+
+        # SSE stream on a completed run returns a done event immediately
+        sse = client.get(f"/api/runs/{run_a}/events")
+        assert sse.status_code == 200
+        assert '"type": "done"' in sse.text

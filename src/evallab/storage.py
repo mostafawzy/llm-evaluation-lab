@@ -1,9 +1,10 @@
-"""SQLite (or any SQLAlchemy URL) persistence for run reports."""
+"""SQLite (or any SQLAlchemy URL) persistence for run reports and human review labels."""
 
 from __future__ import annotations
 
+import builtins
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -24,6 +25,18 @@ class RunRow(SQLModel, table=True):
     dataset: str
     created_at: datetime = Field(index=True)
     report_json: str
+
+
+class HumanLabelRow(SQLModel, table=True):
+    __tablename__ = "human_labels"
+
+    run_id: str = Field(primary_key=True, index=True)
+    variant: str = Field(primary_key=True)
+    case_id: str = Field(primary_key=True)
+    passed: bool
+    unsupported_claim: bool = False
+    reason: str = ""
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 def default_url() -> str:
@@ -71,6 +84,39 @@ class Store:
             row = session.get(RunRow, run_id)
             if row is None:
                 return False
+            for label in session.exec(select(HumanLabelRow).where(HumanLabelRow.run_id == run_id)):
+                session.delete(label)
             session.delete(row)
             session.commit()
             return True
+
+    def save_label(
+        self,
+        run_id: str,
+        variant: str,
+        case_id: str,
+        passed: bool,
+        unsupported_claim: bool = False,
+        reason: str = "",
+    ) -> HumanLabelRow:
+        row = HumanLabelRow(
+            run_id=run_id,
+            variant=variant,
+            case_id=case_id,
+            passed=passed,
+            unsupported_claim=unsupported_claim,
+            reason=reason,
+            updated_at=datetime.now(UTC),
+        )
+        with Session(self.engine) as session:
+            merged = session.merge(row)
+            session.commit()
+            session.refresh(merged)
+            return merged
+
+    def list_labels(self, run_id: str, variant: str | None = None) -> builtins.list[HumanLabelRow]:
+        with Session(self.engine) as session:
+            query = select(HumanLabelRow).where(HumanLabelRow.run_id == run_id)
+            if variant is not None:
+                query = query.where(HumanLabelRow.variant == variant)
+            return builtins.list(session.exec(query))
