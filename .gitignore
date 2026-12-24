@@ -4,3 +4,9 @@ node_modules/
 dist/
 .env
 /runs/
+.cache/
+.coverage
+coverage.xml
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

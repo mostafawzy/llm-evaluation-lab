@@ -1,0 +1,14 @@
+# Deterministic integration check: fixed responses, no model or API key needed.
+name: smoke
+description: Three fixture cases that exercise the runner, graders, storage, and dashboard.
+dataset: ../data/smoke.jsonl
+context: {strategy: none}
+provider:
+  kind: fixture
+  responses:
+    What is the default port?: "8080"
+    What is the default timeout?: 30 seconds
+  default: INSUFFICIENT_EVIDENCE
+prompts:
+  fixture: Answer the question.
+graders: [exact_match, behavior]

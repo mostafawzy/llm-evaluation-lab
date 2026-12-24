@@ -1,3 +1,3 @@
-{"id":"config","question":"What is the default port?","answer":"8080"}
-{"id":"timeout","question":"What is the default timeout?","answer":"30 seconds"}
-{"id":"missing","question":"How do I enable SSO?","answer":"INSUFFICIENT_EVIDENCE"}
+{"id": "config", "question": "What is the default port?", "expected_behavior": "answer", "reference_answer": "8080"}
+{"id": "timeout", "question": "What is the default timeout?", "expected_behavior": "answer", "reference_answer": "30 seconds"}
+{"id": "missing", "question": "How do I enable SSO?", "expected_behavior": "abstain", "reference_answer": "INSUFFICIENT_EVIDENCE"}

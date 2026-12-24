@@ -1,0 +1,20 @@
+# Evaluate the LoRA fine-tuned model on the held-out support test set (no handbook in context).
+# Register the adapter first:
+#   ollama create qwen3-support-lora -f runs/peft/support-lora/Modelfile
+name: support-peft-lora
+description: Fine-tuned Qwen3-1.7B LoRA model evaluated on held-out test.jsonl with no context.
+dataset: ../data/support/test.jsonl
+context: {strategy: none}
+provider:
+  kind: ollama
+  model: qwen3-support-lora
+  base_url: http://127.0.0.1:11434
+  think: false
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]

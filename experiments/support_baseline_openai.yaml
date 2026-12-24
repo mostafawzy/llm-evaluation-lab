@@ -1,0 +1,24 @@
+# The support baseline against any OpenAI-compatible API.
+# Set OPENAI_API_KEY, or point base_url/api_key_env at another compatible provider
+# (for example Gemini, Groq, vLLM, or LM Studio).
+name: support-baseline-openai
+description: Same dataset and prompt as support-baseline, served by an OpenAI-compatible API.
+dataset: ../data/support/dev.jsonl
+context:
+  strategy: corpus
+  path: ../data/support/policies.txt
+provider:
+  kind: openai
+  model: gpt-4o-mini
+  base_url: https://api.openai.com/v1
+  api_key_env: OPENAI_API_KEY
+options: {temperature: 0, seed: 42, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]
+concurrency: 4
+cache: true
