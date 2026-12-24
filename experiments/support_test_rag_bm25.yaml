@@ -1,0 +1,23 @@
+# Held-out test evaluation: Full-Context prompting vs BM25 RAG vs PEFT LoRA.
+name: support-test-rag-bm25
+description: Held-out test.jsonl evaluated with top-3 BM25 retrieved passages on Qwen3-1.7B.
+dataset: ../data/support/test.jsonl
+context:
+  strategy: rag
+  path: ../data/support/policies.txt
+  retriever: bm25
+  top_k: 3
+  chunk_strategy: sentence
+provider:
+  kind: ollama
+  model: qwen3:1.7b
+  base_url: http://127.0.0.1:11434
+  think: false
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]

@@ -1,0 +1,35 @@
+# PEFT / LoRA supervised fine-tuning configuration for the support QA task.
+# Run with:
+#   uv run evallab train training/support_lora.yaml --dry-run   # validate split & export SFT JSONL + Modelfile
+#   uv sync --extra peft && uv run evallab train training/support_lora.yaml
+#   ollama create qwen3-support-lora -f runs/peft/support-lora/Modelfile
+name: support-lora
+description: LoRA SFT of Qwen3-1.7B on 24 disjoint support QA examples (answer + abstain).
+base_model: Qwen/Qwen3-1.7B
+ollama_base_model: qwen3:1.7b
+ollama_model_name: qwen3-support-lora
+train_dataset: ../data/support/train.jsonl
+exclude_leakage_from:
+  - ../data/support/dev.jsonl
+  - ../data/support/test.jsonl
+corpus: ../data/support/policies.txt
+include_corpus_in_prompt: false
+system_prompt: >-
+  Answer directly when the documentation supports an answer.
+  If the request is ambiguous, ask one clarifying question.
+  If the documentation does not establish the answer, say so.
+  Keep the response concise.
+output_dir: ../runs/peft/support-lora
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+training:
+  epochs: 3
+  batch_size: 4
+  gradient_accumulation_steps: 2
+  learning_rate: 0.0002
+  max_seq_length: 1024
+  seed: 42
+  use_4bit: false

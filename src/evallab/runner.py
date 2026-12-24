@@ -28,6 +28,7 @@ from .schema import (
     RetrievedChunk,
     sha256_bytes,
 )
+from .tracing import generation_span, record_generation
 
 ResultCallback = Callable[[CaseResult], None]
 DEFAULT_CACHE_DIR = Path(".cache/evallab")
@@ -164,7 +165,16 @@ class Runner:
         for position, variant in enumerate(variants):
             messages = build_messages(self.config.prompts[variant], case, context)
             try:
-                generation = await self._generate(messages)
+                with generation_span(
+                    experiment=self.config.name,
+                    provider=self.config.provider.kind,
+                    model=self.provider.model,
+                    case_id=case.id,
+                    variant=variant,
+                    temperature=self.config.options.temperature,
+                ) as span:
+                    generation = await self._generate(messages)
+                    record_generation(span, generation)
             except ProviderError as error:
                 results.append(
                     CaseResult(

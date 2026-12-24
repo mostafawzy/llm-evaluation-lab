@@ -204,7 +204,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export const api = {
+import { demoApi } from './demoData';
+
+const liveApi = {
   experiments: () => request<Experiment[]>('/api/experiments'),
   runs: () => request<RunListItem[]>('/api/runs'),
   run: (id: string) => request<RunReport>(`/api/runs/${encodeURIComponent(id)}`),
@@ -227,3 +229,5 @@ export const api = {
     return request<RunComparison>(`/api/compare?${params}`);
   },
 };
+
+export const api = import.meta.env.VITE_DEMO_MODE === 'true' ? demoApi : liveApi;

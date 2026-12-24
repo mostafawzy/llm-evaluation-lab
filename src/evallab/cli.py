@@ -222,6 +222,24 @@ def calibrate(
     console.print_json(result.model_dump_json())
 
 
+@app.command()
+def train(
+    config: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Fine-tune YAML")],
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help="Validate leakage, export SFT JSONL + Modelfile only"),
+    ] = False,
+) -> None:
+    """Prepare SFT chat data, check split leakage, and run PEFT/LoRA fine-tuning."""
+    from .finetune import load_finetune_config, run_lora_training
+
+    try:
+        manifest = run_lora_training(load_finetune_config(config), dry_run=dry_run)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise typer.BadParameter(str(error)) from error
+    console.print_json(manifest.model_dump_json())
+
+
 @app.command("import-legacy")
 def import_legacy_command(
     paths: Annotated[list[Path], typer.Argument(exists=True, dir_okay=False)],

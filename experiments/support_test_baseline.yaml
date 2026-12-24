@@ -1,0 +1,20 @@
+# Held-out test evaluation: Full-Context baseline on Qwen3-1.7B.
+name: support-test-baseline
+description: Held-out test.jsonl evaluated with the full support handbook in context.
+dataset: ../data/support/test.jsonl
+context:
+  strategy: corpus
+  path: ../data/support/policies.txt
+provider:
+  kind: ollama
+  model: qwen3:1.7b
+  base_url: http://127.0.0.1:11434
+  think: false
+options: {temperature: 0, seed: 42, num_ctx: 2048, max_tokens: 192}
+prompts:
+  structured: >-
+    Answer directly when the documentation supports an answer.
+    If the request is ambiguous, ask one clarifying question.
+    If the documentation does not establish the answer, say so.
+    Keep the response concise.
+graders: [behavior, reference_overlap]
